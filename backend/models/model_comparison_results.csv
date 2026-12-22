@@ -1,0 +1,11 @@
+Model,MAE,RMSE,RMSLE,R2
+"Gradient Boosting (tuned, log1p)",41.56,64.54,0.3123,0.912
+Random Forest,46.19,71.8,0.336,0.8911
+Random Forest (tuned),46.98,73.26,0.3369,0.8866
+Random Forest (log1p),54.88,86.88,0.3731,0.8406
+Gradient Boosting (log1p),71.8,112.98,0.4041,0.7304
+Decision Tree,60.02,95.95,0.524,0.8056
+Gradient Boosting,71.85,105.97,0.6104,0.7628
+Linear Regression (log1p),143.86,204.09,1.0042,0.1203
+Linear Regression,141.76,183.72,1.2481,0.2871
+Mean Baseline (Dummy),176.58,233.93,1.3721,-0.1558
