@@ -5,3 +5,10 @@ __pycache__/
 .env
 node_modules/
 data/*.csv
+
+.venv/
+__pycache__/
+*.pyc
+.env
+node_modules/
+data/*.csv
