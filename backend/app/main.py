@@ -4,7 +4,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 ROOT = Path(__file__).resolve().parents[2]
-df = pd.read_csv(ROOT / "data" / "cleaned_train.csv", parse_dates=["datetime"])
+df = pd.read_csv(ROOT / "dataset" / "cleaned_train.csv", parse_dates=["datetime"])
 
 app = FastAPI(title="CampusCycle API")
 app.add_middleware(
