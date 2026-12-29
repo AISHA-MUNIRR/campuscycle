@@ -1,3 +1,8 @@
+import numpy as np
+import joblib
+from datetime import datetime
+from fastapi import HTTPException
+from pydantic import BaseModel, Field
 from pathlib import Path
 import pandas as pd
 from fastapi import FastAPI
@@ -75,3 +80,51 @@ def chart_heatmap(start: str | None = None, end: str | None = None,
     d = apply_filters(start, end, season, weather, workingday)
     g = d.groupby(["hour", "weekday"])["count"].mean().round(1)
     return [{"hour": int(h), "weekday": int(w), "avg_rentals": float(v)} for (h, w), v in g.items()]
+
+
+    MODEL_PATH = ROOT / "backend" / "models" / "best_model_gb_log1p.joblib"
+FEATURES = ["season", "holiday", "workingday", "weather", "temp", "humidity",
+            "windspeed", "hour", "day", "weekday", "month", "year"]
+try:
+    model = joblib.load(MODEL_PATH)
+except Exception as e:
+    model = None
+    print("Model not loaded:", e)
+
+
+class PredictRequest(BaseModel):
+    when: datetime
+    temp: float = Field(ge=-10, le=45)
+    humidity: float = Field(ge=0, le=100)
+    windspeed: float = Field(ge=0, le=70)
+    weather: int = Field(ge=1, le=3)
+    holiday: int = Field(default=0, ge=0, le=1)
+
+
+@app.post("/predict")
+def predict(req: PredictRequest):
+    if model is None:
+        raise HTTPException(status_code=503, detail="Model not loaded")
+    t = req.when
+    weekday = t.weekday()  # Monday = 0, like pandas
+    row = {
+        "season": (t.month - 1) // 3 + 1,   # dataset's own season coding
+        "holiday": req.holiday,
+        "workingday": int(weekday < 5 and req.holiday == 0),
+        "weather": req.weather,
+        "temp": req.temp,
+        "humidity": req.humidity,
+        "windspeed": req.windspeed,
+        "hour": t.hour,
+        "day": t.day,
+        "weekday": weekday,
+        "month": t.month,
+        "year": 2012,  # latest year in the training data
+    }
+    X = pd.DataFrame([row])[FEATURES]
+    pred = float(np.clip(np.expm1(model.predict(X)[0]), 0, None))
+    return {
+        "predicted_rentals": round(pred),
+        "inputs_used": row,
+        "note": "Model estimate based on 2011-2012 data, not a live forecast.",
+    }
