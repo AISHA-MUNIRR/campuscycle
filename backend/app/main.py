@@ -1,3 +1,5 @@
+import re
+import sys
 from datetime import datetime
 from pathlib import Path
 
@@ -10,6 +12,10 @@ from pydantic import BaseModel, Field
 
 # ---------- Paths and data ----------
 ROOT = Path(__file__).resolve().parents[2]
+BACKEND_DIR = ROOT / "backend"
+if str(BACKEND_DIR) not in sys.path:
+    sys.path.insert(0, str(BACKEND_DIR))
+
 DATA_PATH = ROOT / "dataset" / "cleaned_train.csv"
 MODEL_PATH = ROOT / "backend" / "models" / "best_model_gb_log1p.joblib"
 
@@ -119,7 +125,7 @@ def predict(req: PredictRequest):
     if model is None:
         raise HTTPException(status_code=503, detail="Model not loaded")
     t = req.when
-    weekday = t.weekday()  # Monday = 0, same as pandas
+    weekday = t.weekday()
     row = {
         "season": (t.month - 1) // 3 + 1,
         "holiday": req.holiday,
@@ -132,7 +138,7 @@ def predict(req: PredictRequest):
         "day": t.day,
         "weekday": weekday,
         "month": t.month,
-        "year": 2012,  # latest year in the training data
+        "year": 2012,
     }
     X = pd.DataFrame([row])[FEATURES]
     pred = float(np.clip(np.expm1(model.predict(X)[0]), 0, None))
@@ -141,3 +147,63 @@ def predict(req: PredictRequest):
         "inputs_used": row,
         "note": "Model estimate based on 2011-2012 data, not a live forecast.",
     }
+
+
+# ---------- Chat: analytics tool first, RAG for knowledge ----------
+WEEKDAYS = {"monday": 0, "tuesday": 1, "wednesday": 2, "thursday": 3,
+            "friday": 4, "saturday": 5, "sunday": 6}
+MONTHS = {"january": 1, "february": 2, "march": 3, "april": 4, "may": 5,
+          "june": 6, "july": 7, "august": 8, "september": 9,
+          "october": 10, "november": 11, "december": 12}
+
+
+class ChatRequest(BaseModel):
+    question: str = Field(min_length=3, max_length=500)
+
+
+def analytics_answer(q: str):
+    """Exact dataset numbers come from pandas, never from the LLM."""
+    ql = q.lower()
+    asks_number = any(w in ql for w in
+                      ["average", "avg", "mean", "total", "sum", "how many", "exact"])
+    if not asks_number:
+        return None
+    d, parts = df, []
+    for name, n in WEEKDAYS.items():
+        if re.search(rf"\b{name}s?\b", ql):
+            d = d[d["weekday"] == n]
+            parts.append(name.capitalize() + "s")
+            break
+    for name, n in MONTHS.items():
+        if re.search(rf"\b{name}\b", ql):
+            d = d[d["month"] == n]
+            parts.append(name.capitalize())
+            break
+    m = re.search(r"\b(2011|2012)\b", ql)
+    if m:
+        d = d[d["year"] == int(m.group(1))]
+        parts.append(m.group(1))
+    if not parts:
+        return None
+    if d.empty:
+        return "No records in the dataset match that filter."
+    is_total = any(w in ql for w in ["total", "sum", "how many"])
+    value = d["count"].sum() if is_total else d["count"].mean()
+    label = "Total rentals" if is_total else "Average rentals per hour"
+    return (f"{label} for {' '.join(parts)}: {value:,.1f} "
+            f"(calculated from {len(d):,} hourly records in the dataset).")
+
+
+@app.post("/chat")
+def chat(req: ChatRequest):
+    exact = analytics_answer(req.question)
+    if exact:
+        return {"answer": exact, "route": "analytics",
+                "sources": [{"source": "dataset/cleaned_train.csv",
+                             "section": "live pandas calculation"}]}
+    try:
+        from rag.rag_service import ask
+        out = ask(req.question)
+    except Exception as e:
+        raise HTTPException(status_code=503, detail=f"Assistant unavailable: {e}")
+    return {"answer": out["answer"], "sources": out["sources"], "route": "rag"}
