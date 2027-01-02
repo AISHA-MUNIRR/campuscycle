@@ -29,3 +29,5 @@ Thumbs.db
 desktop.ini
 .vscode/
 .idea/
+
+backend/chroma_db/
